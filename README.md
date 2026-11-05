@@ -1,4 +1,8 @@
-# Fairness-Recommend-New：教育适配条件下的频率去偏
+> **当前项目说明（2026-10-26）**：现行版本已推进到 MAED-v2 Semantic-CompGCN；完整的数据来源、模型、训练/推断、指标和结果路径见 [项目介绍](docs/项目介绍_数据来源模型与完整流程_20261026.md)。当前正式入口为 `scripts/run_maed_v2_all.ps1`。下文保留的是早期 Merit-Frequency 阶段说明，不代表当前九组实验设置。
+
+> **探索性诊断（2026-10-27）**：标签集中、需求解释、模型曝光放大、CompGCN传播、条件频率偏好和学生风险的六组统计见 [运行说明](docs/探索性实验1-6_统计方案与运行说明_20261027.md)。入口 `scripts/run_exploratory_bias_all.ps1` 只读取已有结果，输出到 `runs/探索性实验/`，不训练或执行模型前向。
+
+# Fairness-Recommend-New：教育适配条件下的频率去偏（历史阶段）
 
 基于 KG4ER-New 的 `V-Fin8-20261015`（`99068a9`），在原 SemanticConvE 上增加默认关闭的训练内频率正则。正式 NOV 使用 **KG4Ex-NOV-Set**。
 
