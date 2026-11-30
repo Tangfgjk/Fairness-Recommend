@@ -3,7 +3,8 @@ import argparse
 import re
 import sys
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from types import FunctionType
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -41,18 +42,53 @@ def dataset_hashes(files):
     return result
 
 
+def reference_source_hashes():
+    """Reproduce frozen v2 receipts with either OS's relative-path spelling.
+
+    File bytes and the inherited source digest remain exact. Only v2 dictionary
+    keys differ: the historical writer used str(Path), which is OS-dependent.
+    """
+    from maed.io import source_hash as inherited_hash
+    files = sorted((ROOT / 'maed_v2').glob('*.py'))
+    files += [ROOT / 'scripts/run_maed_v2_training.py']
+    posix = {p.relative_to(ROOT).as_posix(): sha256(p) for p in files}
+    windows = {str(PureWindowsPath(name)): checksum for name, checksum in posix.items()}
+    inherited = inherited_hash()
+    return {style: digest({'inherited': inherited, 'v2': entries})
+            for style, entries in (('posix', posix), ('windows', windows))}
+
+
+def reference_checkpoint_reader(archived_source_hash):
+    """Use the unchanged validator after proving platform-only equivalence."""
+    current = source_hash()
+    if archived_source_hash == current:
+        return read_checkpoint
+    equivalents = reference_source_hashes().values()
+    if current not in equivalents or archived_source_hash not in equivalents:
+        raise ValueError('Checkpoint source hash differs from current implementation')
+    # Bind the verified historical digest in an isolated function namespace.
+    # All frozen validation code stays intact; no module global or receipt is
+    # modified, so concurrent/native readers keep their original behavior.
+    namespace = dict(read_checkpoint.__globals__, source_hash=lambda: archived_source_hash)
+    reader = FunctionType(read_checkpoint.__code__, namespace, read_checkpoint.__name__,
+                          read_checkpoint.__defaults__, read_checkpoint.__closure__)
+    reader.__kwdefaults__ = read_checkpoint.__kwdefaults__
+    return reader
+
+
 def read_reference(state, path):
-    # Only the state path hash needs rebinding. The legacy reader still verifies
-    # the original source, config and checkpoint contract.
+    # Rebind dataset locations and accept source path spelling differences only
+    # after independently proving byte-identical frozen implementations.
     archived = torch.load(path, map_location="cpu", weights_only=False)
     old_files = archived["assets"]["graph_audit"]["state_sources"]
     old_hash = archived["assets"]["state_hash"]
     if (digest(old_files) != old_hash
             or dataset_hashes(old_files) != dataset_hashes(state.provenance["files"])):
         raise ValueError("Reference education state files differ")
+    reader = reference_checkpoint_reader(archived.get('source_hash'))
     del archived
     legacy_state = replace(state, provenance={**state.provenance, "state_hash": old_hash})
-    return read_checkpoint(legacy_state, path)
+    return reader(legacy_state, path)
 
 
 def verify_reference_graph(protocol, reference):
